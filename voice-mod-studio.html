@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101018">
+<title>Voice Mod Studio</title>
+<style>
+:root{--bg:#101018;--panel:#1b1b28;--line:#303044;--text:#f4f4fb;--muted:#a4a4bd;--accent:#a855f7;--accent2:#22d3ee}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#292044 0,#101018 55%);color:var(--text);font:15px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100dvh}
+main{width:min(900px,100%);margin:auto;padding:20px 14px 30px}header{text-align:center;padding:14px 0 20px}h1{margin:0;font-size:clamp(28px,7vw,42px);letter-spacing:-1px}header p{color:var(--muted);margin:8px 0}
+.panel{background:rgba(27,27,40,.94);border:1px solid var(--line);border-radius:20px;padding:18px;margin:12px 0;box-shadow:0 10px 35px #0003}
+.status{display:flex;gap:10px;align-items:center;color:var(--muted);font-size:13px}.dot{width:9px;height:9px;border-radius:50%;background:#666}.dot.live{background:#34d399;box-shadow:0 0 12px #34d399}
+.controls{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}button,select{font:inherit;color:var(--text);background:#29293b;border:1px solid #41415b;border-radius:12px;padding:12px 15px}button{cursor:pointer;font-weight:650}button.primary{background:linear-gradient(135deg,var(--accent),#7c3aed);border:0}button:disabled{opacity:.45;cursor:not-allowed}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.preset{min-height:78px;text-align:left;display:flex;flex-direction:column;gap:5px}.preset strong{font-size:16px}.preset span{font-size:12px;color:var(--muted)}.preset.active{border-color:var(--accent2);background:#252b3b;box-shadow:inset 0 0 0 1px var(--accent2)}
+h2{font-size:17px;margin:0 0 14px}.range{margin:16px 0}.range label{display:flex;justify-content:space-between;color:#ddd;font-size:14px;margin-bottom:9px}.range output{color:var(--accent2);font-variant-numeric:tabular-nums}input[type=range]{width:100%;accent-color:var(--accent)}
+select{width:100%;margin-top:8px}small,.note{color:var(--muted);font-size:12px;line-height:1.5}.note{margin-top:12px}
+@media(min-width:650px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:380px){.controls button{flex:1}.panel{padding:14px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>VOICE MOD <span style="color:var(--accent2)">STUDIO</span></h1><p>Live microphone effects • Runs in your browser</p></header>
+<section class="panel">
+<div class="status"><span id="dot" class="dot"></span><span id="status">Microphone is off</span></div>
+<div class="controls"><button class="primary" id="start">Start microphone</button><button id="stop" disabled>Stop</button><button id="monitor" disabled>Monitor: OFF</button></div>
+<p class="note">Use headphones when monitoring to prevent feedback. Your microphone audio is processed locally in this browser.</p>
+</section>
+<section class="panel"><h2>Choose a voice effect</h2>
+<div class="grid" id="presets">
+<button class="preset active" data-mode="normal"><strong>🎙️ Normal</strong><span>Clean microphone</span></button>
+<button class="preset" data-mode="robot"><strong>🤖 Robot</strong><span>Metallic ring modulation</span></button>
+<button class="preset" data-mode="deep"><strong>🕳️ Deep / Monster</strong><span>Low tone, dark filter</span></button>
+<button class="preset" data-mode="helium"><strong>🫧 Helium / Alien</strong><span>Bright, buzzy modulation</span></button>
+<button class="preset" data-mode="radio"><strong>📻 Radio</strong><span>Band-limited + grit</span></button>
+<button class="preset" data-mode="echo"><strong>🌌 Echo</strong><span>Delay and feedback</span></button>
+<button class="preset" data-mode="distort"><strong>⚡ Distortion</strong><span>Overdriven voice</span></button>
+<button class="preset" data-mode="space"><strong>👽 Space</strong><span>Wobble + echo</span></button>
+</div></section>
+<section class="panel"><h2>Fine tune</h2>
+<div class="range"><label for="modRate">Modulation speed <output id="modRateOut">30 Hz</output></label><input id="modRate" type="range" min="5" max="100" value="30"></div>
+<div class="range"><label for="wet">Effect intensity <output id="wetOut">65%</output></label><input id="wet" type="range" min="0" max="100" value="65"></div>
+<div class="range"><label for="volume">Output level <output id="volumeOut">80%</output></label><input id="volume" type="range" min="0" max="100" value="80"></div>
+<label for="device">Microphone input</label><select id="device"><option value="">Default microphone</option></select>
+<p class="note">These effects change tone, texture, and modulation. This page does not provide studio-grade real-time pitch shifting.</p>
+</section>
+<footer style="text-align:center;color:var(--muted);font-size:12px;padding:10px">VOICE MOD STUDIO • GitHub Pages ready</footer>
+</main>
+<script>
+(()=> {
+const $=id=>document.getElementById(id);
+let ctx,stream,source,filter,distortion,delay,feedback,wetGain,dryGain,output,modOsc,modGain,monitorOn=false,mode='normal';
+const modes=[...document.querySelectorAll('.preset')];
+function makeDistortion(amount){let curve=new Float32Array(44100);for(let i=0;i<curve.length;i++){let x=i*2/curve.length-1;curve[i]=((3+amount)*x*20*Math.PI/180)/(Math.PI+amount*Math.abs(x));}return curve;}
+async function listDevices(){try{let ds=await navigator.mediaDevices.enumerateDevices();$('device').innerHTML='<option value="">Default microphone</option>'+ds.filter(d=>d.kind==='audioinput').map(d=>`<option value="${d.deviceId}">${d.label||'Microphone'}</option>`).join('')}catch(e){}}
+async function start(){if(!navigator.mediaDevices?.getUserMedia){alert('Microphone access requires HTTPS. Open this page using GitHub Pages or localhost.');return}
+try{
+stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:$('device').value?{exact:$('device').value}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+ctx=new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();
+source=ctx.createMediaStreamSource(stream);filter=ctx.createBiquadFilter();filter.type='peaking';filter.frequency.value=1000;filter.Q.value=1;
+distortion=ctx.createWaveShaper();distortion.oversample='4x';distortion.curve=makeDistortion(20);
+delay=ctx.createDelay(1);delay.delayTime.value=.24;feedback=ctx.createGain();feedback.gain.value=.25;
+wetGain=ctx.createGain();dryGain=ctx.createGain();output=ctx.createGain();modOsc=ctx.createOscillator();modGain=ctx.createGain();modOsc.type='sine';modOsc.frequency.value=30;modGain.gain.value=0;modOsc.connect(modGain);modGain.connect(filter.gain);modOsc.start();
+source.connect(filter);filter.connect(distortion);distortion.connect(dryGain);distortion.connect(delay);delay.connect(feedback);feedback.connect(delay);delay.connect(wetGain);dryGain.connect(output);wetGain.connect(output);output.connect(ctx.destination);
+$('start').disabled=true;$('stop').disabled=false;$('monitor').disabled=false;$('dot').classList.add('live');$('status').textContent='Microphone active • '+(stream.getAudioTracks()[0].label||'Input connected');await listDevices();applyMode(mode);setMonitor(monitorOn);
+}catch(e){$('status').textContent='Microphone error: '+e.message;alert('Could not start microphone. Check browser permission and try again.');}}
+function stop(){if(stream)stream.getTracks().forEach(t=>t.stop());if(ctx)ctx.close();ctx=stream=null;$('start').disabled=false;$('stop').disabled=true;$('monitor').disabled=true;$('dot').classList.remove('live');$('status').textContent='Microphone is off';}
+function setMonitor(on){monitorOn=on;if(output)output.gain.value=on?Number($('volume').value)/100:0;$('monitor').textContent='Monitor: '+(on?'ON':'OFF');}
+function applyMode(m){mode=m;modes.forEach(b=>b.classList.toggle('active',b.dataset.mode===m));if(!ctx)return;
+let intensity=Number($('wet').value)/100,rate=Number($('modRate').value);
+filter.type='peaking';filter.frequency.value=1000;filter.Q.value=1;distortion.curve=makeDistortion(20+intensity*80);delay.delayTime.value=.2;feedback.gain.value=.2+intensity*.35;wetGain.gain.value=0;dryGain.gain.value=1;modOsc.frequency.value=rate;modGain.gain.value=0;
+switch(m){
+case'normal':filter.type='allpass';dryGain.gain.value=1;break;
+case'robot':modGain.gain.value=500*intensity;filter.frequency.value=1400;wetGain.gain.value=.12*intensity;break;
+case'deep':filter.type='lowpass';filter.frequency.value=650;filter.Q.value=4;modGain.gain.value=70*intensity;dryGain.gain.value=.8;break;
+case'helium':filter.type='highpass';filter.frequency.value=500;filter.Q.value=1.5;modGain.gain.value=850*intensity;distortion.curve=makeDistortion(80);break;
+case'radio':filter.type='bandpass';filter.frequency.value=1700;filter.Q.value=.8;distortion.curve=makeDistortion(90);break;
+case'echo':wetGain.gain.value=.8*intensity;feedback.gain.value=.35*intensity;break;
+case'distort':distortion.curve=makeDistortion(200*intensity+20);filter.type='lowpass';filter.frequency.value=3500;break;
+case'space':modGain.gain.value=350*intensity;wetGain.gain.value=.6*intensity;feedback.gain.value=.4*intensity;break;
+}
+if(output)output.gain.value=monitorOn?Number($('volume').value)/100:0;
+}
+modes.forEach(b=>b.addEventListener('click',()=>applyMode(b.dataset.mode)));
+$('start').addEventListener('click',start);$('stop').addEventListener('click',stop);
+$('monitor').addEventListener('click',()=>setMonitor(!monitorOn));
+$('modRate').addEventListener('input',e=>{$('modRateOut').textContent=e.target.value+' Hz';applyMode(mode)});
+$('wet').addEventListener('input',e=>{$('wetOut').textContent=e.target.value+'%';applyMode(mode)});
+$('volume').addEventListener('input',e=>{$('volumeOut').textContent=e.target.value+'%';if(output&&monitorOn)output.gain.value=e.target.value/100});
+$('device').addEventListener('change',()=>{if(stream){stop();start()}});
+window.addEventListener('pagehide',stop);
+})();
+</script>
+</body>
+</html>
